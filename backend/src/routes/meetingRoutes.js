@@ -37,7 +37,10 @@ import {
 import { createShareHandler, createShareSchema, revokeShareHandler } from "../controllers/shareController.js";
 import { validateBody, validateUuidParam } from "../middleware/validate.js";
 
+import { requireOwnedMeeting } from "../middleware/auth.js";
+
 const router = Router();
+router.param("id", (req, res, next) => validateUuidParam("id")(req, res, (err) => err ? next(err) : requireOwnedMeeting(req, res, next)));
 
 router.get("/", listMeetingsHandler);
 router.post("/", validateBody(createMeetingSchema), createMeetingHandler);

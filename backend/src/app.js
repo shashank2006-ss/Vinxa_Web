@@ -3,6 +3,9 @@ import cors from "cors";
 import helmet from "helmet";
 import { env, getServiceCapabilities } from "./config/env.js";
 import { healthCheckDb } from "./database/db.js";
+import authRoutes from "./routes/authRoutes.js";
+import { originAllowed, requireAuth } from "./middleware/auth.js";
+import { AppError } from "./utils/errors.js";
 import meetingRoutes from "./routes/meetingRoutes.js";
 import shareRoutes from "./routes/shareRoutes.js";
 import platformRoutes from "./routes/platformRoutes.js";
@@ -17,23 +20,11 @@ export function createApp() {
     })
   );
 
-  const allowedOrigins = env.corsOrigin
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean);
-
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes("*") || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(new Error("CORS origin not allowed"));
-        }
-      },
-      credentials: true,
-    })
-  );
+  app.use((req, _res, next) => {
+    if (!originAllowed(req.headers.origin)) return next(new AppError("Origin not allowed.", 403, "ORIGIN_DENIED"));
+    next();
+  });
+  app.use(cors({ origin: (origin, cb) => cb(null, originAllowed(origin)), credentials: true }));
 
   app.use(express.json({ limit: "2mb" }));
 
@@ -56,7 +47,8 @@ export function createApp() {
     }
   });
 
-  app.use("/api/meetings", meetingRoutes);
+  app.use("/api/auth", authRoutes);
+  app.use("/api/meetings", requireAuth, meetingRoutes);
   app.use("/api/shared", shareRoutes);
   app.use("/api/platforms", platformRoutes);
 

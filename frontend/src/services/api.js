@@ -5,6 +5,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 export const apiClient = axios.create({
   baseURL: `${API_BASE}/api`,
   timeout: 60000,
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
@@ -152,4 +153,19 @@ export async function getSharedMeeting(token) {
 export async function askPastMeetings(question) {
   const { data } = await apiClient.post("/meetings/ask", { question });
   return data;
+}
+
+
+export async function getCurrentUser() {
+  const { data } = await apiClient.get("/auth/me");
+  return data.user;
+}
+
+export async function authenticate(email, password, register = false) {
+  const { data } = await apiClient.post(register ? "/auth/register" : "/auth/login", { email, password });
+  return data.user;
+}
+
+export async function logout() {
+  await apiClient.post("/auth/logout");
 }

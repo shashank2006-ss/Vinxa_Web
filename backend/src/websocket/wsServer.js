@@ -3,7 +3,6 @@ import { createSttSession } from "../services/sttService.js";
 import {
   addTranscriptSegment,
   ensureSpeaker,
-  getMeetingRow,
   pauseMeetingRecording,
   resumeMeetingRecording,
   startMeetingRecording,
@@ -11,7 +10,16 @@ import {
 } from "../database/meetingRepository.js";
 import { isValidUuid, newUuid } from "../utils/tokens.js";
 
+import { sessionFromCookie } from "../services/authService.js";
+import { originAllowed, requireMeetingOwner } from "../middleware/auth.js";
+
 const meetingSubscribers = new Map();
+const sessionSockets = new Map();
+
+export function disconnectSession(token) {
+  if (!token) return;
+  for (const ws of sessionSockets.get(token) || []) ws.close(1008, "Session ended");
+}
 
 export function resolveVisualSpeakerForWindow(timeline, startSec, endSec) {
   if (!Array.isArray(timeline) || timeline.length === 0) {
@@ -103,18 +111,30 @@ export function broadcastToMeeting(meetingId, payload) {
 export function attachWebSocketServer(httpServer) {
   const wss = new WebSocketServer({ noServer: true });
 
-  httpServer.on("upgrade", (req, socket, head) => {
+  httpServer.on("upgrade", async (req, socket, head) => {
     const { pathname } = new URL(req.url || "/", "http://localhost");
-    if (pathname === "/ws/transcribe" || pathname === "/ws") {
+    if (pathname !== "/ws/transcribe" && pathname !== "/ws") return socket.destroy();
+    const reject = (status) => {
+      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    };
+    if (!originAllowed(req.headers.origin)) return reject("403 Forbidden");
+    try {
+      const session = await sessionFromCookie(req.headers.cookie);
+      if (!session) return reject("401 Unauthorized");
       wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit("connection", ws, req);
+        wss.emit("connection", ws, req, session);
       });
-    } else {
-      socket.destroy();
+    } catch {
+      reject("500 Internal Server Error");
     }
   });
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, _req, session) => {
+    if (!sessionSockets.has(session.token)) sessionSockets.set(session.token, new Set());
+    sessionSockets.get(session.token).add(ws);
+    const expire = setTimeout(() => ws.close(1008, "Session expired"),
+      Math.max(0, new Date(session.expiresAt).getTime() - Date.now()));
+    expire.unref();
     let activeMeetingId = null;
     let subscribedMeetingId = null;
     let sttSession = null;
@@ -160,6 +180,7 @@ export function attachWebSocketServer(httpServer) {
     };
 
     ws.on("message", async (data, isBinary) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
       if (isBinary) {
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
         if (buf.length > 12) {
@@ -196,6 +217,7 @@ export function attachWebSocketServer(httpServer) {
 
           case "subscribe_meeting": {
             if (isValidUuid(msg.meetingId)) {
+              await requireMeetingOwner(msg.meetingId, session.user.id);
               if (subscribedMeetingId && subscribedMeetingId !== msg.meetingId) {
                 unsubscribeSocket(subscribedMeetingId, ws);
               }
@@ -224,7 +246,7 @@ export function attachWebSocketServer(httpServer) {
               return;
             }
 
-            const meeting = await getMeetingRow(meetingId);
+            const meeting = await requireMeetingOwner(meetingId, session.user.id);
             await cleanupStt();
 
             activeMeetingId = meetingId;
@@ -500,6 +522,10 @@ export function attachWebSocketServer(httpServer) {
     });
 
     ws.on("close", async () => {
+      clearTimeout(expire);
+      const sockets = sessionSockets.get(session.token);
+      sockets?.delete(ws);
+      if (!sockets?.size) sessionSockets.delete(session.token);
       await cleanupStt();
       if (subscribedMeetingId) {
         unsubscribeSocket(subscribedMeetingId, ws);

@@ -121,7 +121,7 @@ export async function createMeeting({
   return mapMeetingRow(res.rows[0]);
 }
 
-export async function listMeetings({ search = "", limit = 50, offset = 0 } = {}) {
+export async function listMeetings({ ownerId, search = "", limit = 50, offset = 0 }) {
   const hasSearch = Boolean(search && search.trim().length > 0);
   const searchPattern = `%${search.trim()}%`;
 
@@ -137,23 +137,23 @@ export async function listMeetings({ search = "", limit = 50, offset = 0 } = {})
            AND (sl.expires_at IS NULL OR sl.expires_at > NOW())
        )) AS has_active_share
      FROM meetings m
+     WHERE m.owner_id = $1
      ${
        hasSearch
-         ? `WHERE m.title ILIKE $1
-            OR EXISTS (SELECT 1 FROM transcripts t WHERE t.meeting_id = m.id AND t.text ILIKE $1)
-            OR EXISTS (SELECT 1 FROM summaries s WHERE s.meeting_id = m.id AND s.summary ILIKE $1)`
+         ? `AND (m.title ILIKE $2
+            OR EXISTS (SELECT 1 FROM transcripts t WHERE t.meeting_id = m.id AND t.text ILIKE $2)
+            OR EXISTS (SELECT 1 FROM summaries s WHERE s.meeting_id = m.id AND s.summary ILIKE $2))`
          : ""
      }
      ORDER BY m.created_at DESC
-     LIMIT $${hasSearch ? 2 : 1} OFFSET $${hasSearch ? 3 : 2}`,
-    hasSearch ? [searchPattern, limit, offset] : [limit, offset]
+     LIMIT $${hasSearch ? 3 : 2} OFFSET $${hasSearch ? 4 : 3}`,
+    hasSearch ? [ownerId, searchPattern, limit, offset] : [ownerId, limit, offset]
   );
 
   const statsRes = await query(
-    `SELECT
-       COUNT(*)::int AS total_meetings,
+    `SELECT COUNT(*)::int AS total_meetings,
        COALESCE(SUM(duration), 0)::int AS total_duration_seconds
-     FROM meetings`
+     FROM meetings WHERE owner_id = $1`, [ownerId]
   );
 
   const stats = statsRes.rows[0] || { total_meetings: 0, total_duration_seconds: 0 };
@@ -901,7 +901,7 @@ export async function getSharedMeetingByTokenHash(tokenHash) {
   };
 }
 
-export async function getRecentMeetingsContextForQa(question, limit = 8) {
+export async function getRecentMeetingsContextForQa(question, ownerId, limit = 8) {
   const keywords = String(question || "")
     .toLowerCase()
     .match(/[a-z0-9]{3,}/g) || [];
@@ -911,8 +911,9 @@ export async function getRecentMeetingsContextForQa(question, limit = 8) {
             s.summary, s.key_points, s.decisions
      FROM meetings m
      LEFT JOIN summaries s ON s.meeting_id = m.id
+     WHERE m.owner_id = $1
      ORDER BY m.created_at DESC
-     LIMIT 20`
+     LIMIT 20`, [ownerId]
   );
 
   const enriched = [];

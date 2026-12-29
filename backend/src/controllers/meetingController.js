@@ -95,12 +95,12 @@ export const listMeetingsHandler = asyncHandler(async (req, res) => {
   const search = typeof req.query.search === "string" ? req.query.search : "";
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || "50", 10) || 50));
   const offset = Math.max(0, parseInt(req.query.offset || "0", 10) || 0);
-  const data = await listMeetings({ search, limit, offset });
+  const data = await listMeetings({ ownerId: req.user.id, search, limit, offset });
   res.json(data);
 });
 
 export const createMeetingHandler = asyncHandler(async (req, res) => {
-  const meeting = await createMeeting(req.body);
+  const meeting = await createMeeting({ ...req.body, ownerId: req.user.id });
   res.status(201).json({ meeting });
 });
 
@@ -211,7 +211,7 @@ export const updateActionItemHandler = asyncHandler(async (req, res) => {
 });
 
 export const askMeetingsHandler = asyncHandler(async (req, res) => {
-  const context = await getRecentMeetingsContextForQa(req.body.question);
+  const context = await getRecentMeetingsContextForQa(req.body.question, req.user.id);
   const result = await answerQuestionAcrossMeetings(req.body.question, context);
   res.json(result);
 });
