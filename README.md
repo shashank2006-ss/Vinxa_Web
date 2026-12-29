@@ -112,12 +112,35 @@ npm run build
 
 ---
 
+## Accounts & private meetings
+
+Create an account using your email and a password of at least 12 characters. New meetings,
+transcripts, speaker edits, summaries, stats, and past-meeting Q&A are scoped to that account.
+The server uses salted scrypt password hashes and random, hashed, revocable session tokens
+in HttpOnly, SameSite=Strict cookies (Secure in production). WebSocket login and ownership
+checks also protect recording and live transcript subscriptions. Existing revocable share URLs
+remain available without signing in.
+
+**Upgrading an existing database:** migration `004_auth.sql` retains all existing records.
+Old meetings assigned to `default-owner` are deliberately hidden from new accounts; no
+public registration can claim them. After backing up the database, an administrator can
+assign each verified legacy meeting to the correct registered user by updating its
+`owner_id` to that user's UUID in a controlled database operation. Do not bulk-assign data
+from multiple people to one account. Previously created public share links retain their original
+expiry/revocation state.
+
+This is local account authentication, not email-address verification, password recovery, or
+SSO. Add those flows and an edge-level login/request rate limit before a broad public rollout.
+The built-in login attempt limit is per server process and source IP.
+
 ## Deployment Guide
 
 1. Provision a PostgreSQL database (e.g. Supabase, Neon, or Render PostgreSQL) and set `DATABASE_URL`.
 2. Run `npm run db:migrate` against production.
 3. Build the frontend (`npm run build`) and serve `frontend/dist/` via Vercel, Netlify, Cloudflare Pages, or an Nginx reverse proxy.
-4. Deploy `backend/` (`npm start`) to Render, Railway, Fly.io, or a Node.js VM with WebSocket upgrade support enabled, and set `CORS_ORIGIN` and `PUBLIC_APP_URL` to your deployed frontend domain.
+4. Deploy `backend/` (`npm start`) to a Node.js host with WebSocket upgrade support enabled. Set `NODE_ENV=production`, `CORS_ORIGIN` and `PUBLIC_APP_URL` to the exact HTTPS frontend origin (no wildcard).
+5. Prefer one HTTPS origin serving the frontend and reverse-proxying `/api` and `/ws` to the backend. Leave `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` empty for this layout. If using separate same-site HTTPS subdomains, set those Vite URLs to the API and WSS origins and allow the frontend's exact origin. Cross-site deployments on unrelated domains are not supported with the Strict cookie policy. Use HTTPS/WSS, not public HTTP.
+6. Run `npm test` and `npm run build`. Confirm a new account can create a meeting; verify a second account cannot read or modify it, including over WebSocket; confirm a read-only share link opens anonymously and stops working after revocation.
 
 ---
 

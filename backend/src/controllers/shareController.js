@@ -46,5 +46,5 @@ export const getSharedMeetingHandler = asyncHandler(async (req, res) => {
   }
   const tokenHash = hashShareToken(token);
   const sharedMeeting = await getSharedMeetingByTokenHash(tokenHash);
-  res.json({ meeting: sharedMeeting });
+  res.set("Cache-Control", "no-store").json({ meeting: sharedMeeting });
 });

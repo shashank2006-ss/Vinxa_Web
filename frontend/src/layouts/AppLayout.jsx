@@ -3,10 +3,13 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { LayoutDashboard, Sparkles, Activity } from "lucide-react";
 import { VinxaLogo } from "../components/VinxaLogo";
 import { AskMeetingsModal } from "../components/AskMeetingsModal";
+import { useAuth } from "../context/AuthContext";
 import { fetchHealth } from "../services/api";
 
 export function AppLayout() {
   const location = useLocation();
+  const { user, signOut } = useAuth();
+  const [signOutError, setSignOutError] = useState(null);
   const [health, setHealth] = useState(null);
   const [askOpen, setAskOpen] = useState(false);
 
@@ -50,14 +53,14 @@ export function AppLayout() {
               </span>
             </div>
 
-            <button
+            {user && <button
               type="button"
               onClick={() => setAskOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-white transition-colors"
             >
               <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
               <span className="hidden sm:inline">Ask Past Meetings</span>
-            </button>
+            </button>}
 
             <Link
               to="/dashboard"
@@ -70,15 +73,21 @@ export function AppLayout() {
               <LayoutDashboard className="h-3.5 w-3.5" />
               Dashboard
             </Link>
+            {user ? <button type="button" onClick={async () => {
+              try { await signOut(); setAskOpen(false); setSignOutError(null); }
+              catch { setSignOutError("Could not sign out. Please retry."); }
+            }} className="text-xs text-slate-300 hover:text-white">Sign out</button> :
+              <Link to="/login" className="text-xs text-cyan-400">Sign in</Link>}
           </nav>
         </div>
       </header>
 
       <main className="flex-1">
+        {signOutError && <p role="alert" className="text-center text-rose-400">{signOutError}</p>}
         <Outlet context={{ health }} />
       </main>
 
-      <AskMeetingsModal open={askOpen} onClose={() => setAskOpen(false)} />
+      {user && <AskMeetingsModal open={askOpen} onClose={() => setAskOpen(false)} />}
     </div>
   );
 }
